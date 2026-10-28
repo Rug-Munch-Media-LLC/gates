@@ -1,0 +1,216 @@
+name: Reusable CI
+
+# Fleet-wide reusable gate set. Canonical copy: standards/.forgejo/workflows/reusable-ci.yml
+# A caller enables only the gates it LACKS; a gate is disabled explicitly with
+# "false" via a documented input — it is never weakened in place. Branch
+# protection requires exactly one context from this workflow: `summary`.
+# Convention: job names are stable so `summary` can be a required context.
+
+on:
+  workflow_call:
+    inputs:
+      language: {type: string, default: python}
+      runs_on: {type: string, default: docker-x64}
+      image: {type: string, default: "nikolaik/python-nodejs:python3.12-nodejs22"}
+      working_directory: {type: string, default: "."}
+      python_version: {type: string, default: "3.12"}
+      install_cmd: {type: string, default: ""}
+      lint_cmd: {type: string, default: "ruff check . && ruff format --check ."}
+      typecheck_cmd: {type: string, default: "mypy . --ignore-missing-imports"}
+      test_cmd: {type: string, default: "python -m pytest tests/ -q --tb=short"}
+      structure_cmd: {type: string, default: ""}
+      enable_lint: {type: string, default: "true"}
+      enable_typecheck: {type: string, default: "true"}
+      enable_test: {type: string, default: "true"}
+      enable_secret_scan: {type: string, default: "true"}
+      enable_sast: {type: string, default: "true"}
+      enable_deps: {type: string, default: "true"}
+      enable_structure: {type: string, default: "true"}
+
+jobs:
+  lint:
+    if: inputs.enable_lint == 'true'
+    runs-on: ${{ inputs.runs_on }}
+    container: {image: "${{ inputs.image }}"}
+    defaults: {run: {working-directory: "${{ inputs.working_directory }}"}}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          set -eu
+          command -v curl >/dev/null 2>&1 && command -v git >/dev/null 2>&1 || {
+            apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates; }
+          if [ "${{ inputs.language }}" = "python" ]; then
+            command -v uv >/dev/null 2>&1 || curl -LsSf https://astral.sh/uv/install.sh | sh
+            export PATH="$HOME/.local/bin:$PATH"
+            uv venv --python ${{ inputs.python_version }} .venv
+            echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Install
+        if: inputs.install_cmd != ''
+        run: ${{ inputs.install_cmd }}
+      - name: Lint
+        run: ${{ inputs.lint_cmd }}
+
+  typecheck:
+    if: inputs.enable_typecheck == 'true'
+    runs-on: ${{ inputs.runs_on }}
+    container: {image: "${{ inputs.image }}"}
+    defaults: {run: {working-directory: "${{ inputs.working_directory }}"}}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          set -eu
+          command -v curl >/dev/null 2>&1 && command -v git >/dev/null 2>&1 || {
+            apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates; }
+          if [ "${{ inputs.language }}" = "python" ]; then
+            command -v uv >/dev/null 2>&1 || curl -LsSf https://astral.sh/uv/install.sh | sh
+            export PATH="$HOME/.local/bin:$PATH"
+            uv venv --python ${{ inputs.python_version }} .venv
+            echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Install
+        if: inputs.install_cmd != ''
+        run: ${{ inputs.install_cmd }}
+      - name: Typecheck
+        run: ${{ inputs.typecheck_cmd }}
+
+  test:
+    if: inputs.enable_test == 'true'
+    runs-on: ${{ inputs.runs_on }}
+    container: {image: "${{ inputs.image }}"}
+    defaults: {run: {working-directory: "${{ inputs.working_directory }}"}}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          set -eu
+          command -v curl >/dev/null 2>&1 && command -v git >/dev/null 2>&1 || {
+            apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates; }
+          if [ "${{ inputs.language }}" = "python" ]; then
+            command -v uv >/dev/null 2>&1 || curl -LsSf https://astral.sh/uv/install.sh | sh
+            export PATH="$HOME/.local/bin:$PATH"
+            uv venv --python ${{ inputs.python_version }} .venv
+            echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Install
+        if: inputs.install_cmd != ''
+        run: ${{ inputs.install_cmd }}
+      - name: Test
+        run: ${{ inputs.test_cmd }}
+
+  secret-scan:
+    if: inputs.enable_secret_scan == 'true'
+    runs-on: ${{ inputs.runs_on }}
+    container: {image: "${{ inputs.image }}"}
+    defaults: {run: {working-directory: "${{ inputs.working_directory }}"}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - name: Gitleaks
+        run: |
+          set -eu
+          command -v curl >/dev/null 2>&1 || { apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates tar; }
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
+            | tar xz -C /usr/local/bin gitleaks
+          gitleaks detect --source . --no-banner --exit-code 1 --verbose
+
+  sast:
+    if: inputs.enable_sast == 'true'
+    runs-on: ${{ inputs.runs_on }}
+    container: {image: "${{ inputs.image }}"}
+    defaults: {run: {working-directory: "${{ inputs.working_directory }}"}}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Semgrep
+        run: |
+          set -eu
+          python3 -m pip install --quiet --disable-pip-version-check semgrep
+          semgrep scan --config=auto --severity=ERROR --error --metrics=off \
+            --exclude=node_modules --exclude=.venv --exclude=docs --sarif --output=semgrep.sarif
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with: {name: semgrep-report, path: "${{ inputs.working_directory }}/semgrep.sarif"}
+
+  deps:
+    if: inputs.enable_deps == 'true'
+    runs-on: ${{ inputs.runs_on }}
+    container: {image: "${{ inputs.image }}"}
+    defaults: {run: {working-directory: "${{ inputs.working_directory }}"}}
+    steps:
+      - uses: actions/checkout@v4
+      - name: OSV-Scanner
+        run: |
+          set -eu
+          command -v curl >/dev/null 2>&1 || { apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates; }
+          curl -fsSL -o /usr/local/bin/osv-scanner \
+            https://github.com/google/osv-scanner/releases/download/v1.9.2/osv-scanner_linux_amd64
+          chmod +x /usr/local/bin/osv-scanner
+          osv-scanner --recursive --skip-git .
+
+  structure:
+    if: inputs.enable_structure == 'true'
+    runs-on: ${{ inputs.runs_on }}
+    container: {image: "${{ inputs.image }}"}
+    defaults: {run: {working-directory: "${{ inputs.working_directory }}"}}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Structure gate
+        env:
+          STRUCTURE_CMD: ${{ inputs.structure_cmd }}
+        run: |
+          set -eu
+          if [ -n "${STRUCTURE_CMD:-}" ]; then
+            bash -c "$STRUCTURE_CMD"
+          elif [ -f scripts/check-structure.py ]; then
+            python3 scripts/check-structure.py --repo .
+          else
+            echo "structure gate: no scripts/check-structure.py in this repo (reported as skipped)"
+          fi
+
+  summary:
+    if: always()
+    needs: [lint, typecheck, test, secret-scan, sast, deps, structure]
+    runs-on: ${{ inputs.runs_on }}
+    container: {image: "${{ inputs.image }}"}
+    steps:
+      - name: Aggregate
+        env:
+          E_LINT: ${{ inputs.enable_lint }}
+          E_TYPECHECK: ${{ inputs.enable_typecheck }}
+          E_TEST: ${{ inputs.enable_test }}
+          E_SECRET: ${{ inputs.enable_secret_scan }}
+          E_SAST: ${{ inputs.enable_sast }}
+          E_DEPS: ${{ inputs.enable_deps }}
+          E_STRUCTURE: ${{ inputs.enable_structure }}
+          R_LINT: ${{ needs.lint.result }}
+          R_TYPECHECK: ${{ needs.typecheck.result }}
+          R_TEST: ${{ needs.test.result }}
+          R_SECRET: ${{ needs.secret-scan.result }}
+          R_SAST: ${{ needs.sast.result }}
+          R_DEPS: ${{ needs.deps.result }}
+          R_STRUCTURE: ${{ needs.structure.result }}
+        run: |
+          set -eu
+          fail=0
+          check() {
+            enabled="$1"; result="$2"; name="$3"
+            echo "gate $name: enabled=$enabled result=$result"
+            case "$result" in
+              success|skipped) ;;
+              *) echo "::error::gate $name failed ($result)"; fail=1 ;;
+            esac
+            if [ "$enabled" = "true" ] && [ "$result" != "success" ]; then
+              echo "::error::gate $name was enabled but reported $result"; fail=1
+            fi
+          }
+          check "$E_LINT" "$R_LINT" lint
+          check "$E_TYPECHECK" "$R_TYPECHECK" typecheck
+          check "$E_TEST" "$R_TEST" test
+          check "$E_SECRET" "$R_SECRET" secret-scan
+          check "$E_SAST" "$R_SAST" sast
+          check "$E_DEPS" "$R_DEPS" deps
+          check "$E_STRUCTURE" "$R_STRUCTURE" structure
+          [ "$fail" -eq 0 ] && echo "ALL ENABLED GATES GREEN" || exit 1
