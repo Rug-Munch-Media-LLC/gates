@@ -1,6 +1,11 @@
 name: Reusable CI
 
-# Fleet-wide reusable gate set. Canonical copy: standards/.forgejo/workflows/reusable-ci.yml
+# Fleet-wide reusable gate set.
+# CANONICAL: RugMunchMedia/gates (public) — callers use
+#   uses: RugMunchMedia/gates/.forgejo/workflows/reusable-ci.yml@main
+# This repo MUST stay public: Forgejo 15.0.7 cannot expand a cross-repo `uses:`
+# from a PRIVATE repo (fails pre-execution, empty job_id, no log).
+# standards keeps only a pointer + sha256 drift check.
 # A caller enables only the gates it LACKS; a gate is disabled explicitly with
 # "false" via a documented input — it is never weakened in place. Branch
 # protection requires exactly one context from this workflow: `summary`.
@@ -34,23 +39,30 @@ jobs:
     container: {image: "${{ inputs.image }}"}
     defaults: {run: {working-directory: "${{ inputs.working_directory }}"}}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Toolchain
+        env:
+          LANGUAGE: ${{ inputs.language }}
+          PY_VERSION: ${{ inputs.python_version }}
         run: |
           set -eu
-          command -v curl >/dev/null 2>&1 && command -v git >/dev/null 2>&1 || {
-            apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates; }
-          if [ "${{ inputs.language }}" = "python" ]; then
-            command -v uv >/dev/null 2>&1 || curl -LsSf https://astral.sh/uv/install.sh | sh
-            export PATH="$HOME/.local/bin:$PATH"
-            uv venv --python ${{ inputs.python_version }} .venv
+          command -v git >/dev/null 2>&1 || {
+            apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates; }
+          if [ "$LANGUAGE" = "python" ]; then
+            # uv comes from PyPI: no remote install script is piped into a shell.
+            command -v uv >/dev/null 2>&1 || python3 -m pip install --quiet --disable-pip-version-check uv
+            uv venv --python "$PY_VERSION" .venv
             echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
           fi
       - name: Install
         if: inputs.install_cmd != ''
-        run: ${{ inputs.install_cmd }}
+        env:
+          CMD: ${{ inputs.install_cmd }}
+        run: bash -eo pipefail -c "$CMD"
       - name: Lint
-        run: ${{ inputs.lint_cmd }}
+        env:
+          CMD: ${{ inputs.lint_cmd }}
+        run: bash -eo pipefail -c "$CMD"
 
   typecheck:
     if: inputs.enable_typecheck == 'true'
@@ -58,23 +70,30 @@ jobs:
     container: {image: "${{ inputs.image }}"}
     defaults: {run: {working-directory: "${{ inputs.working_directory }}"}}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Toolchain
+        env:
+          LANGUAGE: ${{ inputs.language }}
+          PY_VERSION: ${{ inputs.python_version }}
         run: |
           set -eu
-          command -v curl >/dev/null 2>&1 && command -v git >/dev/null 2>&1 || {
-            apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates; }
-          if [ "${{ inputs.language }}" = "python" ]; then
-            command -v uv >/dev/null 2>&1 || curl -LsSf https://astral.sh/uv/install.sh | sh
-            export PATH="$HOME/.local/bin:$PATH"
-            uv venv --python ${{ inputs.python_version }} .venv
+          command -v git >/dev/null 2>&1 || {
+            apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates; }
+          if [ "$LANGUAGE" = "python" ]; then
+            # uv comes from PyPI: no remote install script is piped into a shell.
+            command -v uv >/dev/null 2>&1 || python3 -m pip install --quiet --disable-pip-version-check uv
+            uv venv --python "$PY_VERSION" .venv
             echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
           fi
       - name: Install
         if: inputs.install_cmd != ''
-        run: ${{ inputs.install_cmd }}
+        env:
+          CMD: ${{ inputs.install_cmd }}
+        run: bash -eo pipefail -c "$CMD"
       - name: Typecheck
-        run: ${{ inputs.typecheck_cmd }}
+        env:
+          CMD: ${{ inputs.typecheck_cmd }}
+        run: bash -eo pipefail -c "$CMD"
 
   test:
     if: inputs.enable_test == 'true'
@@ -82,23 +101,30 @@ jobs:
     container: {image: "${{ inputs.image }}"}
     defaults: {run: {working-directory: "${{ inputs.working_directory }}"}}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Toolchain
+        env:
+          LANGUAGE: ${{ inputs.language }}
+          PY_VERSION: ${{ inputs.python_version }}
         run: |
           set -eu
-          command -v curl >/dev/null 2>&1 && command -v git >/dev/null 2>&1 || {
-            apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl ca-certificates; }
-          if [ "${{ inputs.language }}" = "python" ]; then
-            command -v uv >/dev/null 2>&1 || curl -LsSf https://astral.sh/uv/install.sh | sh
-            export PATH="$HOME/.local/bin:$PATH"
-            uv venv --python ${{ inputs.python_version }} .venv
+          command -v git >/dev/null 2>&1 || {
+            apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates; }
+          if [ "$LANGUAGE" = "python" ]; then
+            # uv comes from PyPI: no remote install script is piped into a shell.
+            command -v uv >/dev/null 2>&1 || python3 -m pip install --quiet --disable-pip-version-check uv
+            uv venv --python "$PY_VERSION" .venv
             echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
           fi
       - name: Install
         if: inputs.install_cmd != ''
-        run: ${{ inputs.install_cmd }}
+        env:
+          CMD: ${{ inputs.install_cmd }}
+        run: bash -eo pipefail -c "$CMD"
       - name: Test
-        run: ${{ inputs.test_cmd }}
+        env:
+          CMD: ${{ inputs.test_cmd }}
+        run: bash -eo pipefail -c "$CMD"
 
   secret-scan:
     if: inputs.enable_secret_scan == 'true'
@@ -106,7 +132,7 @@ jobs:
     container: {image: "${{ inputs.image }}"}
     defaults: {run: {working-directory: "${{ inputs.working_directory }}"}}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: {fetch-depth: 0}
       - name: Gitleaks
         run: |
@@ -122,14 +148,14 @@ jobs:
     container: {image: "${{ inputs.image }}"}
     defaults: {run: {working-directory: "${{ inputs.working_directory }}"}}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Semgrep
         run: |
           set -eu
           python3 -m pip install --quiet --disable-pip-version-check semgrep
           semgrep scan --config=auto --severity=ERROR --error --metrics=off \
             --exclude=node_modules --exclude=.venv --exclude=docs --sarif --output=semgrep.sarif
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         continue-on-error: true
         with: {name: semgrep-report, path: "${{ inputs.working_directory }}/semgrep.sarif"}
@@ -140,7 +166,7 @@ jobs:
     container: {image: "${{ inputs.image }}"}
     defaults: {run: {working-directory: "${{ inputs.working_directory }}"}}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: OSV-Scanner
         run: |
           set -eu
@@ -156,7 +182,7 @@ jobs:
     container: {image: "${{ inputs.image }}"}
     defaults: {run: {working-directory: "${{ inputs.working_directory }}"}}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Structure gate
         env:
           STRUCTURE_CMD: ${{ inputs.structure_cmd }}
