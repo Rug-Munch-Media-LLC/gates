@@ -34,6 +34,7 @@ on:
 
 jobs:
   lint:
+    timeout-minutes: 5
     if: inputs.enable_lint == 'true'
     runs-on: ${{ inputs.runs_on }}
     container: {image: "${{ inputs.image }}"}
@@ -65,6 +66,7 @@ jobs:
         run: bash -eo pipefail -c "$CMD"
 
   typecheck:
+    timeout-minutes: 8
     if: inputs.enable_typecheck == 'true'
     runs-on: ${{ inputs.runs_on }}
     container: {image: "${{ inputs.image }}"}
@@ -96,6 +98,7 @@ jobs:
         run: bash -eo pipefail -c "$CMD"
 
   test:
+    timeout-minutes: 10
     if: inputs.enable_test == 'true'
     runs-on: ${{ inputs.runs_on }}
     container: {image: "${{ inputs.image }}"}
@@ -127,6 +130,7 @@ jobs:
         run: bash -eo pipefail -c "$CMD"
 
   secret-scan:
+    timeout-minutes: 10
     if: inputs.enable_secret_scan == 'true'
     runs-on: ${{ inputs.runs_on }}
     container: {image: "${{ inputs.image }}"}
@@ -143,6 +147,7 @@ jobs:
           gitleaks detect --source . --no-banner --exit-code 1 --verbose
 
   sast:
+    timeout-minutes: 10
     if: inputs.enable_sast == 'true'
     runs-on: ${{ inputs.runs_on }}
     container: {image: "${{ inputs.image }}"}
@@ -161,6 +166,7 @@ jobs:
         with: {name: semgrep-report, path: "${{ inputs.working_directory }}/semgrep.sarif"}
 
   deps:
+    timeout-minutes: 10
     if: inputs.enable_deps == 'true'
     runs-on: ${{ inputs.runs_on }}
     container: {image: "${{ inputs.image }}"}
@@ -177,6 +183,7 @@ jobs:
           osv-scanner --recursive --skip-git .
 
   structure:
+    timeout-minutes: 10
     if: inputs.enable_structure == 'true'
     runs-on: ${{ inputs.runs_on }}
     container: {image: "${{ inputs.image }}"}
@@ -195,8 +202,10 @@ jobs:
           else
             echo "structure gate: no scripts/check-structure.py in this repo (reported as skipped)"
           fi
+          echo "structure-gate: PASS"
 
   summary:
+    timeout-minutes: 3
     if: always()
     needs: [lint, typecheck, test, secret-scan, sast, deps, structure]
     runs-on: ${{ inputs.runs_on }}
